@@ -61,13 +61,17 @@ the rest of the script, and 'runState' gives back a pure result.
 
 When the script runs out the player stands, so every round still ends. A move
 the game refuses is skipped, because asking again reads the next move.
+
+Asked whether to play another round, the player always says yes, so whatever
+runs the rounds must decide for itself when to stop.
 -}
 scriptedPlayer :: Money -> Player (State [PlayerAction])
 scriptedPlayer bet = Player
-  { placeBet     = \_ -> pure bet
-  , chooseAction = \_ -> state $ \case
+  { placeBet        = \_ -> pure bet
+  , chooseAction    = \_ -> state $ \case
       []              -> (Stand, [])
       action : others -> (action, others)
+  , playAnotherGame = const (pure True)
   }
 
 {- |
@@ -75,15 +79,17 @@ The same scripted player, keeping its place in the list in an 'STRef'.
 -}
 scriptedPlayerST :: Money -> STRef s [PlayerAction] -> Player (ST s)
 scriptedPlayerST bet ref = Player
-  { placeBet     = \_ -> pure bet
-  , chooseAction = \_ -> readSTRef ref >>= \case
+  { placeBet        = \_ -> pure bet
+  , chooseAction    = \_ -> readSTRef ref >>= \case
       []              -> pure Stand
       action : others -> action <$ writeSTRef ref others
+  , playAnotherGame = const (pure True)
   }
 
 {- |
 A player whose every decision is computed from what the game shows it: the
-bank when betting, and the 'Tabletop' when choosing an action.
+bank when betting, the 'Tabletop' when choosing an action, and the
+'Tabletop' as the round left it when deciding whether to play another round.
 
 It needs no effects at all, so it works in any monad, 'Identity' included.
 The strategy must choose from 'legalActions', because a function asked the
@@ -93,10 +99,12 @@ agentPlayer
   :: Applicative m
   => (Money -> Money)
   -> (Tabletop -> PlayerAction)
+  -> (Tabletop -> Bool)
   -> Player m
-agentPlayer bet decide = Player
-  { placeBet     = pure . bet
-  , chooseAction = pure . decide
+agentPlayer bet decide again = Player
+  { placeBet        = pure . bet
+  , chooseAction    = pure . decide
+  , playAnotherGame = pure . again
   }
 
 {- |

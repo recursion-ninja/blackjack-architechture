@@ -29,12 +29,15 @@ Each function is told what it needs to answer correctly, so a well-behaved
 'Player' never gives an answer the game must refuse.
 -}
 data Player m = Player
-  { placeBet     :: Money -> m Money
+  { placeBet        :: Money -> m Money
     -- ^ Given the player's bank, how much to stake on the round.
     -- The game asks again unless the answer is from 1 up to the bank.
-  , chooseAction :: Tabletop -> m PlayerAction
+  , chooseAction    :: Tabletop -> m PlayerAction
     -- ^ Given the table, what to do with the hand being played.
     -- The game asks again unless the answer is one of the 'legalActions'.
+  , playAnotherGame :: Tabletop -> m Bool
+    -- ^ Given the table as the round left it, whether to stay for another
+    -- round: 'True' to play again, 'False' to leave the table.
   }
 
 {- |

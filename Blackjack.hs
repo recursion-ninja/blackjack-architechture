@@ -3,7 +3,7 @@
 
 module Main ( main ) where
 
-import Control.Monad (mfilter, unless)
+import Control.Monad (mfilter, when)
 import Control.Monad.State.Class
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty qualified as NE
@@ -80,16 +80,17 @@ main = do
       putStrLn $ "You played: " <> unwords (actionName <$> actions)
       -- Nothing is scored yet, so every round is a push: the wagers come back.
       let bank' = playerBank table + sum (snd <$> playerHand table)
-      leave <- isAffirmative <$> prompt "Leave the table?"
-      unless leave $ playRound bank' dealerState'
+      again <- playAnotherGame consolePlayer table
+      when again $ playRound bank' dealerState'
 
 
 {- --- --- --- A Player at the Terminal --- --- --- -}
 
 
 {- |
-A person playing at the terminal: every question the game asks is answered
-with 'promptWith'.
+A person playing at the terminal: every question the game asks is put to
+them with 'promptWith' or 'promptLine'. Anything but an answer starting with
+@y@ or @Y@ to "Play another game?" means they leave the table.
 -}
 consolePlayer :: Player IO
 consolePlayer = Player
@@ -102,6 +103,8 @@ consolePlayer = Player
       let legal = legalActions table
       mapM_ (putStrLn . ("  " <>) . describeAction) legal
       promptWith (mfilter (`elem` legal) . parsePlayerAction) "What do you do?"
+  , playAnotherGame = \_ ->
+      isAffirmative <$> promptLine "Play another game? [y/N]"
   }
   where
     showMoney :: Money -> String
