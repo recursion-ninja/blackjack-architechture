@@ -9,8 +9,8 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty qualified as NE
 import Data.List.NonEmpty (NonEmpty(..))
 import Data.Maybe
-import Agents (playerTurn)
 import DealerT
+import Deck (Deck)
 import GamePlayT
 import Player
 import PlayerAction
@@ -36,7 +36,9 @@ blackjackGame = do
       tabletop <- get
       let ((currentHand,bet) :| moreHands) = playerHand tabletop
           nextHand = nextCard `addToHand` currentHand
-      put $ tabletop {playerHand = (nextHand,bet) :| moreHands }
+      -- After a hit the opening play is over, so the opening-only actions
+      -- ('DoubleDown', 'Surrender' and 'Split') are no longer legal.
+      put $ tabletop {playerHand = (nextHand,bet) :| moreHands, isFirstPlay = False }
       blackjackGame
 
     resolveSurrender :: Monad m => GamePlayT m ()
@@ -66,32 +68,75 @@ blackjackGame = do
     resolveStand = undefined
 
 
+{- --- --- --- The Whole Game --- --- --- -}
+
+
+{- |
+Play every round of Blackjack, from the opening bet of the first round until
+the player leaves the table, and return the dealer and the table as the last
+round left them.
+
+The dealer starts with the given 'GameSeed' and deals from the given 'Deck'
+exactly as it is: the deck is /not/ shuffled first, so a test can choose the
+order of the cards. Once the deck runs out, the dealer reshuffles the discard
+pile with its own PRNG, as usual.
+
+The player sits down with the given 'Money' as their bank and is dealt into
+the first round at once, so at least one round is always played. As for
+'playBlackjack', the bank must hold at least 1, or no bet can be accepted.
+
+Each round is played with 'blackjackGame', and its result is discarded. The
+next round starts with the bank the last round left in 'playerBank'.
+Settling the round is up to 'blackjackGame': any wager still on the table
+when the round ends is not returned to the bank.
+
+After a round, a player with money left is asked 'playAnotherGame'. A player
+whose bank is empty cannot place another bet, so they leave the table
+without being asked.
+-}
+gameplayLoop :: Monad m => Player m -> GameSeed -> Deck -> Money -> m (DealerState, Tabletop)
+gameplayLoop player seed deck = playRounds dealer0
+  where
+    -- 'DealerState' is built directly, rather than with 'freshDealer',
+    -- because 'freshDealer' would shuffle the deck.
+    dealer0 = DealerState
+      { dealerPRNG    = seed
+      , dealerDeck    = deck
+      , dealerDiscard = emptyDiscardPile
+      }
+
+    -- Play a round with the dealer and bank as they are, then either play on
+    -- with the dealer and bank as the round left them, or stop.
+    playRounds dealerState funds = do
+      (_, dealerState', table) <- playBlackjack player funds dealerState blackjackGame
+      let funds' = playerBank table
+      again <- if   funds' < 1
+               then pure False -- Nothing left to bet with
+               else playAnotherGame player table
+      if   again
+      then playRounds dealerState' funds'
+      else pure (dealerState', table)
+
+
 {- --- --- --- Entry Point --- --- --- -}
 
 
 {- |
-Play rounds of Blackjack at the terminal until the player chooses to leave.
+Play Blackjack at the terminal, starting with a bank of 100, until the player
+leaves the table or runs out of money.
 
-'whileM_' checks its condition before each round, so the player's answer to
-'playAnotherGame' is kept in an 'IORef' for the next check, starting as 'True'
-so the first round is always played. The bank and the dealer are carried from
-one round to the next in a second 'IORef'.
+'gameplayLoop' plays the whole game. It deals the 'Deck' exactly as it is
+given, so a 'freshDealer' shuffles a full deck first, and the game continues
+from that dealer's PRNG and shuffled deck.
 -}
 main :: IO ()
 main = do
     -- The only randomness taken from 'IO': one 'Int' to seed the dealer with.
     seed <- seedFrom <$> (randomIO :: IO Int)
-    ((), dealerState0) <- freshDealer seed (pure ())
-    tableRef  <- newIORef (100, dealerState0)
-    playAgain <- newIORef True
-    whileM_ (readIORef playAgain) $ do
-      (bank, dealerState) <- readIORef tableRef
-      (actions, dealerState', table) <- playBlackjack consolePlayer bank dealerState playerTurn
-      putStrLn $ "You played: " <> unwords (actionName <$> actions)
-      -- Nothing is scored yet, so every round is a push: the wagers come back.
-      let bank' = playerBank table + sum (snd <$> playerHand table)
-      writeIORef tableRef (bank', dealerState')
-      writeIORef playAgain =<< playAnotherGame consolePlayer table
+    ((), shuffled) <- freshDealer seed (pure ())
+    (_, table) <- gameplayLoop consolePlayer (dealerPRNG shuffled) (dealerDeck shuffled) 100
+    let Money bank = playerBank table
+    putStrLn $ "You leave the table with " <> show bank <> "."
 
 
 {- --- --- --- A Player at the Terminal --- --- --- -}

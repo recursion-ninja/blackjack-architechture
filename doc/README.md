@@ -45,7 +45,7 @@ them before you play.
 | `Player.hs`       | The `Player` interface, written as a record of functions, and which actions are legal.    |
 | `GamePlayT.hs`    | The `GamePlayT` monad transformer, in which one round is played.                          |
 | `Agents.hs`       | A sample round, and players that are not people.                                          |
-| `Blackjack.hs`    | The executable: a player at the terminal, and the main loop.                              |
+| `Blackjack.hs`    | The executable: a player at the terminal, a round of Blackjack, and the whole-game loop.  |
 
 Each module imports only modules listed above it in the table.
 
@@ -212,12 +212,12 @@ use it yourself.
 
     *Reinforced:* the two states last for different lengths of time. The
     `DealerState` carries on from one round to the next: `playBlackjack`
-    returns it, and `main` passes it into the next round. The `Tabletop` lasts
-    for one round. Each state sits behind its own newtype, so inside a round
-    `get` always means the table, and the dealer's state is reached only
-    through `dealer`. Meanwhile `main`'s `playRound` loop passes the bank and
-    the dealer from round to round by hand, which is the same pattern written
-    out explicitly.
+    returns it, and `gameplayLoop` passes it into the next round. The
+    `Tabletop` lasts for one round. Each state sits behind its own newtype, so
+    inside a round `get` always means the table, and the dealer's state is
+    reached only through `dealer`. Meanwhile `gameplayLoop` passes the dealer
+    and the bank from round to round by hand, as the arguments of its local
+    `playRounds`, which is the same pattern written out explicitly.
 
 7. **The Reader monad.**
     Reader provides a read-only environment that every part of a computation
@@ -279,8 +279,10 @@ use it yourself.
       player in any monad.
 
     *Reinforced:* `playerTurn :: Monad m => GamePlayT m [PlayerAction]` is
-    written once and works unchanged with all four players. `main` plays it
-    with `consolePlayer`. The game also protects itself from players that
+    written once and works unchanged with all four players. So does
+    `gameplayLoop`, which plays a whole game: `main` runs it with
+    `consolePlayer`, and a test can run it with any player in `Agents.hs`.
+    The game also protects itself from players that
     misbehave: `playBlackjack` and `askPlayerAction` keep asking until the bet
     is between 1 and the player's bank, and the action is legal. That is why the documentation for
     `agentPlayer` warns that its strategy must choose from `legalActions`: a
@@ -327,9 +329,10 @@ use it yourself.
     *Demonstrated:* `Blackjack.hs` is the only module that uses `IO`
     directly, in `consolePlayer`, the prompt helpers (`promptLine` and
     `promptWith`) and `main`. Everything else (dealing, shuffling, the
-    rules, the round itself) works in any monad. Untrusted input becomes a
-    typed value at the boundary: `promptWith` takes a parser of type
-    `String -> Maybe a` and asks again until the parser succeeds. Parsers are
+    rules, a round, and the whole game in `gameplayLoop`) works in any
+    monad. Untrusted input becomes a typed value at the boundary:
+    `promptWith` takes a parser of type `String -> Maybe a` and asks again
+    until the parser succeeds. Parsers are
     narrowed by composition, as in `parseBetUpTo` and in
     ``mfilter (`elem` legal) . parsePlayerAction``.
 
@@ -348,8 +351,10 @@ use it yourself.
       front of the list it returns. `askPlayerAction` and `askBet` call
       themselves to ask again, and `dealOutCard` reshuffles and tries again
       when the deck runs out.
-    - `main`'s `playRound` is a loop whose state, the bank and the dealer, is
-      passed explicitly from one round to the next.
+    - `gameplayLoop`, in `Blackjack.hs`, plays every round with a local
+      `playRounds` that calls itself. The loop's state, the dealer and the
+      bank, is passed explicitly from one round to the next, so it runs in
+      any monad. `blackjackGame` calls itself after each `Hit`.
     - `reshuffles` empties the deck with `unfoldr dealFromTop`, which turns a
       single step into a whole list.
     - `whileM_`, in `Blackjack.hs`, is a loop combinator written in a few
@@ -368,15 +373,17 @@ The game is not finished, and each gap is a chance to practise the concepts
 above.
 
 * Write `continuation`, `cardsDrawn` and `actionName` in `PlayerAction.hs`.
-* `playerTurn` deals a card for `Hit`, but treats every other action as the
-  end of the hand. Carry out `DoubleDown`, `Surrender` and `Split` as well,
-  guided by `continuation` and `cardsDrawn`.
+* `blackjackGame`, the round `main` plays, carries out `Hit` and
+  `Surrender`, but `Stand`, `DoubleDown` and `Split` are still `undefined`.
+  Finish them, guided by `continuation` and `cardsDrawn`.
 * The dealer never plays its hand. Reveal the hole card with `revealsCard`
   and draw cards by the house rules.
-* Nothing is scored yet, so every round is a push and the wagers come back.
-  Score the hands and settle the bets.
-* Write tests that play whole rounds with `scriptedPlayer` or `agentPlayer`
-  and a fixed seed, with no `IO` involved.
+* Nothing is scored yet: a wager still on the table when a round ends is
+  lost, and only a surrender gives half of it back. Score the hands and
+  settle the bets in `blackjackGame`.
+* Write tests that play whole games with `gameplayLoop`, using
+  `scriptedPlayer` or `agentPlayer`, a fixed seed and a deck in a chosen
+  order, with no `IO` involved.
 
 
 ## License

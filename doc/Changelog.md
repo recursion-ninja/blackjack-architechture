@@ -49,6 +49,15 @@ for its version numbers.
 - `GameSeed` in `DealerT`: an abstract newtype over `StdGen`, made with the
   smart constructor `seedFrom :: Enum e => e -> GameSeed`. Its `RandomGen`
   and `SplitGen` instances are derived from `StdGen`'s.
+- `gameplayLoop` in `Blackjack.hs`, which plays a whole game in any monad:
+  - the dealer starts from a given `GameSeed` and deals from a given `Deck`
+    without shuffling it first;
+  - the player sits down with a given bank, of at least 1, and is dealt
+    into the first round at once;
+  - every round is played with `blackjackGame` until the player's
+    `playAnotherGame` answers `False`, or the bank is empty, in which case
+    the player is not asked;
+  - it returns the final `DealerState` and `Tabletop`.
 - This changelog, `doc/Changelog.md`, listed with `doc/README.md` under
   `extra-doc-files` in `blackjack.cabal`.
 - `CLAUDE.md`, with the standing instruction to keep this changelog up to
@@ -56,8 +65,15 @@ for its version numbers.
 
 ### Changed
 
-- `main` loops with `whileM_` for as long as the player's
-  `playAnotherGame` answers `True`, carrying the bank from round to round.
+- `main` plays the whole game with `gameplayLoop`, starting with a bank of
+  100:
+  - `freshDealer` shuffles a full deck first, since `gameplayLoop` deals the
+    deck as it is given;
+  - every round is `blackjackGame` instead of `playerTurn`, and is settled
+    by `blackjackGame` instead of being treated as a push;
+  - the game ends when the player says no to "Play another game?" or the
+    bank is empty, and then reports the money the player leaves with;
+  - it no longer lists the actions played in each round.
 - The dealer's generator is a `GameSeed`: `DealerState`, `withPRNG` and
   `freshDealer` use it in place of `StdGen`. `main` takes the only
   randomness it needs from `IO`, one `Int` from `randomIO`, and turns it into
@@ -70,6 +86,10 @@ for its version numbers.
 - The menu keys and descriptions of `Surrender` (`R`) and `Split` (`P`) in
   `PlayerAction` were swapped.
 - A truncated comment on `Card`'s `deriving` clause in `Deck`.
+- A `Hit` in `blackjackGame` now clears `isFirstPlay`, so `DoubleDown`,
+  `Surrender` and `Split` are no longer offered after a hit.
+- `doc/README.md` described a `playRound` loop in `main` that no longer
+  exists; it now describes `gameplayLoop`.
 
 ### Removed
 
@@ -79,5 +99,9 @@ for its version numbers.
 
 - `continuation`, `cardsDrawn` and `actionName` in `PlayerAction` are still
   `undefined`, so the game stops with an error at the action menu.
-- Rounds are not scored yet: every round is a push, and the wagers are
-  returned.
+- In `blackjackGame`, `Stand`, `DoubleDown` and `Split` are still
+  `undefined`. After a `Hit` only `Hit` and `Stand` are legal, and a hand
+  over 21 is not detected, so a round with a hit can only end at the
+  unfinished `Stand`.
+- Rounds are not scored yet: a wager still on the table when a round ends is
+  lost, and only a surrender returns half of it.
