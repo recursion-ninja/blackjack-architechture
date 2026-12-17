@@ -4,8 +4,10 @@
 module Main ( main ) where
 
 import Control.Monad (mfilter, unless)
+import Control.Monad.State.Class
 import Data.IORef (newIORef, readIORef, writeIORef)
-import Data.List.NonEmpty qualified as NonEmpty
+import Data.List.NonEmpty qualified as NE
+import Data.List.NonEmpty (NonEmpty(..))
 import Data.Maybe
 import Agents (playerTurn)
 import DealerT
@@ -16,37 +18,56 @@ import Prelude
 import System.IO (hFlush, stdout)
 import System.Random (getStdGen)
 import Tabletop
-import Text.Read
+import Text.Read (readMaybe)
 
-{- --- --- --- A Player at the Terminal --- --- --- -}
+blackjackGame :: Monad m => GamePlayT m ()
+blackjackGame = do
+  action <- askPlayerAction
+  case action of
+    Hit        -> resolveHit
+    Stand      -> resolveStand
+    DoubleDown -> resolveDoubleDown
+    Surrender  -> resolveSurrender
+    Split      -> resolveSplit
+  where
+    resolveHit :: Monad m => GamePlayT m ()
+    resolveHit = do
+      nextCard <- dealer dealsNextCard
+      tabletop <- get
+      let ((currentHand,bet) :| moreHands) = playerHand tabletop
+          nextHand = nextCard `addToHand` currentHand
+      put $ tabletop {playerHand = (nextHand,bet) :| moreHands }
+      blackjackGame
 
-{- |
-A person playing at the terminal: every question the game asks is answered
-with 'promptWith'.
--}
-consolePlayer :: Player IO
-consolePlayer = Player
-  { placeBet = \bank ->
-      promptWith (parseBetUpTo bank) $ "Enter your bet (your bank: " <> showMoney bank <> ")"
-  , chooseAction = \table -> do
-      putStrLn $ "Dealer: " <> show (dealerHand table)
-      putStrLn $ "You:    " <> show (fst (NonEmpty.head (playerHand table)))
-      -- Only offer the actions the game will accept.
-      let legal = legalActions table
-      mapM_ (putStrLn . ("  " <>) . describeAction) legal
-      promptWith (mfilter (`elem` legal) . parsePlayerAction) "What do you do?"
-  }
+    resolveSurrender :: Monad m => GamePlayT m ()
+    resolveSurrender = do
+      tabletop <- get
+      let ((_,bet) :| moreHands) = playerHand tabletop
+          halfMoney = bet `div` 2
+          currBank  = playerBank tabletop
+          nextBank  = currBank + halfMoney
 
-showMoney :: Money -> String
-showMoney (Money amount) = show amount
+      case moreHands of
+        []      -> put $ tabletop {playerBank = nextBank }
+        (x:xs)  -> do
+          put $ tabletop { playerBank = nextBank, playerHand = x:|xs}
+          blackjackGame
 
-{- |
-Read a bet that the bank can cover.
--}
-parseBetUpTo :: Money -> String -> Maybe Money
-parseBetUpTo bank = mfilter (<= bank) . fmap Money . parseBet
+    -- TODO: Split
+    resolveSplit :: Monad m => GamePlayT m ()
+    resolveSplit = undefined
+
+    -- TODO: Double Down
+    resolveDoubleDown :: Monad m => GamePlayT m ()
+    resolveDoubleDown = undefined
+
+    -- TODO: Stand
+    resolveStand :: Monad m => GamePlayT m ()
+    resolveStand = undefined
+
 
 {- --- --- --- Entry Point --- --- --- -}
+
 
 main :: IO ()
 main = do
@@ -62,7 +83,39 @@ main = do
       leave <- isAffirmative <$> prompt "Leave the table?"
       unless leave $ playRound bank' dealerState'
 
+
+{- --- --- --- A Player at the Terminal --- --- --- -}
+
+
+{- |
+A person playing at the terminal: every question the game asks is answered
+with 'promptWith'.
+-}
+consolePlayer :: Player IO
+consolePlayer = Player
+  { placeBet = \bank ->
+      promptWith (parseBetUpTo bank) $ "Enter your bet (your bank: " <> showMoney bank <> ")"
+  , chooseAction = \table -> do
+      putStrLn $ "Dealer: " <> show (dealerHand table)
+      putStrLn $ "You:    " <> show (fst (NE.head (playerHand table)))
+      -- Only offer the actions the game will accept.
+      let legal = legalActions table
+      mapM_ (putStrLn . ("  " <>) . describeAction) legal
+      promptWith (mfilter (`elem` legal) . parsePlayerAction) "What do you do?"
+  }
+  where
+    showMoney :: Money -> String
+    showMoney (Money amount) = show amount
+
+{- |
+Read a bet that the bank can cover.
+-}
+parseBetUpTo :: Money -> String -> Maybe Money
+parseBetUpTo bank = mfilter (<= bank) . fmap Money . parseBet
+
+
 {- --- --- --- Control Flow Utilities --- --- --- -}
+
 
 {- |
 Execute an action repeatedly as long as the given boolean expression
