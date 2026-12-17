@@ -5,6 +5,8 @@ synopsis:        A game of Blackjack
 description:     A worked example for the Haskell training course.
 license:         CC-BY-4.0
 license-file:    doc/LICENSE
+extra-doc-files: doc/Changelog.md
+                 doc/README.md
 build-type:      Simple
 
 executable play-blackjack
