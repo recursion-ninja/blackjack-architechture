@@ -153,10 +153,14 @@ use it yourself.
     effects, and every shuffle can be reproduced from its seed.
 
     *Demonstrated:*
-    - `DealerState` carries a `StdGen` (`dealerPRNG`) next to the deck and the
-      discard pile.
+    - `DealerState` carries a `GameSeed` (`dealerPRNG`) next to the deck and
+      the discard pile. `GameSeed` is an abstract newtype over the library's
+      `StdGen`, made only by the smart constructor `seedFrom`, which turns
+      any `Enum` value into a generator. Its `RandomGen` and `SplitGen`
+      instances are derived from `StdGen`'s, so a `GameSeed` is itself a
+      generator.
     - The `MonadRandom` instance for `DealerT` draws from that generator
-      through `withPRNG`. `withPRNG` runs a `StdGen -> (a, StdGen)` function
+      through `withPRNG`. `withPRNG` runs a `GameSeed -> (a, GameSeed)` function
       and stores the generator it returns. For an infinite stream of values
       (`getRandoms`, `getRandomRs`) the generator is split with `splitGen`:
       one half produces the stream, and the dealer keeps the other.
@@ -165,13 +169,14 @@ use it yourself.
       `DealerT IO`.
     - `shuffleDeck` is a Fisher–Yates shuffle. It first draws all the swap
       positions, then applies them in a separate, pure step, `applySwaps`.
-    - The randomness touches `IO` exactly once: `main` calls `getStdGen` for a
-      seed and passes it to `freshDealer`.
+    - The randomness touches `IO` exactly once: `main` draws one `Int` with
+      `randomIO`, turns it into a `GameSeed` with `seedFrom`, and passes it to
+      `freshDealer`.
 
     *Reinforced:* the generator lives in the same `StateT` as the deck, so
     randomness is just more state, handled the same way as in concept 6.
-    Running `freshDealer` twice with the same seed (from `mkStdGen 42`, say)
-    deals the same cards twice, which makes shuffled games testable.
+    Running `freshDealer` twice with the same seed (`seedFrom 42`, say) deals
+    the same cards twice, which makes shuffled games testable.
 
 5. **Local mutation with `ST`.**
     Some algorithms are naturally written with mutation. The `ST` monad lets a
@@ -320,8 +325,8 @@ use it yourself.
     once, and turn it into well-typed values.
 
     *Demonstrated:* `Blackjack.hs` is the only module that uses `IO`
-    directly, in `consolePlayer`, the prompt helpers (`promptLine`, `prompt`
-    and `promptWith`) and `main`. Everything else (dealing, shuffling, the
+    directly, in `consolePlayer`, the prompt helpers (`promptLine` and
+    `promptWith`) and `main`. Everything else (dealing, shuffling, the
     rules, the round itself) works in any monad. Untrusted input becomes a
     typed value at the boundary: `promptWith` takes a parser of type
     `String -> Maybe a` and asks again until the parser succeeds. Parsers are

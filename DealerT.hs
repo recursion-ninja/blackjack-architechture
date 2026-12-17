@@ -34,6 +34,12 @@ module DealerT
     -- ** Data-type
   , PlayedCard(FaceUp) -- Only the dealer can put a card face down
 
+    -- * GameSeed
+    -- ** Data-type
+  , GameSeed() -- Don't export the constructor: a 'GameSeed' is made only by 'seedFrom'
+    -- ** Construction
+  , seedFrom
+
     -- * DealerT
     -- ** Data-types
   , DealerT()
@@ -100,6 +106,34 @@ removeFromPlay (FaceUp   card) = card
 removeFromPlay (FaceDown card) = card
 
 {- |
+The starting point for the dealer's pseudorandom number generator (PRNG).
+
+A 'GameSeed' is itself a PRNG: it has 'RandomGen' and 'SplitGen' instances, so
+it can be used anywhere a generator is expected, and it is the generator the
+dealer carries in 'dealerPRNG'. The same 'GameSeed' always produces the same
+random numbers, so a game started from the same 'GameSeed' shuffles the same
+way, which makes games reproducible and testable.
+
+The constructor is not exported; make a 'GameSeed' with 'seedFrom'.
+-}
+newtype GameSeed = GameSeed StdGen
+  deriving (RandomGen, SplitGen) -- Every method is 'StdGen''s own, by 'GeneralizedNewtypeDeriving'
+
+{- |
+Smart constructor for a 'GameSeed'.
+
+Any 'Enum' value can seed the generator: it is converted to an 'Int' with
+'fromEnum' and passed to 'mkStdGen'. Equal values give equal seeds, and so the
+same sequence of random numbers:
+
+> seedFrom (42 :: Int)
+> seedFrom 'x'
+> seedFrom True
+-}
+seedFrom :: Enum e => e -> GameSeed
+seedFrom = GameSeed . mkStdGen . fromEnum
+
+{- |
 A 'Monad' transformer to keep track of a card game.
 
 The 'DealerT' internally stores:
@@ -156,7 +190,7 @@ Draw from the PRNG the 'DealerT' carries, putting its successor back in place.
 A list of random values needs a generator of its own, so the carried PRNG is
 split: one half produces the (lazy, infinite) list, the other is kept.
 -}
-withPRNG :: Monad m => (StdGen -> (a, StdGen)) -> DealerT m a
+withPRNG :: Monad m => (GameSeed -> (a, GameSeed)) -> DealerT m a
 withPRNG f = do
   dState <- get
   let (x, gen) = f $ dealerPRNG dState
@@ -165,12 +199,12 @@ withPRNG f = do
 
 data DealerState
   = DealerState
-  { dealerPRNG    :: StdGen
+  { dealerPRNG    :: GameSeed
   , dealerDeck    :: Deck
   , dealerDiscard :: DiscardPile
   }
 
-freshDealer :: Monad m => StdGen -> DealerT m a -> m (a, DealerState)
+freshDealer :: Monad m => GameSeed -> DealerT m a -> m (a, DealerState)
 freshDealer gen dealer =
   playedByDealerUsing (reshuffles *> dealer) $ DealerState gen fullDeck emptyDiscardPile
 

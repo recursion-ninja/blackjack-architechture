@@ -3,7 +3,7 @@
 
 module Main ( main ) where
 
-import Control.Monad (mfilter, when)
+import Control.Monad (mfilter)
 import Control.Monad.State.Class
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty qualified as NE
@@ -16,7 +16,7 @@ import Player
 import PlayerAction
 import Prelude
 import System.IO (hFlush, stdout)
-import System.Random (getStdGen)
+import System.Random (randomIO)
 import Tabletop
 import Text.Read (readMaybe)
 
@@ -69,19 +69,29 @@ blackjackGame = do
 {- --- --- --- Entry Point --- --- --- -}
 
 
+{- |
+Play rounds of Blackjack at the terminal until the player chooses to leave.
+
+'whileM_' checks its condition before each round, so the player's answer to
+'playAnotherGame' is kept in an 'IORef' for the next check, starting as 'True'
+so the first round is always played. The bank and the dealer are carried from
+one round to the next in a second 'IORef'.
+-}
 main :: IO ()
 main = do
-    seed <- getStdGen
-    ((), dealerState) <- freshDealer seed (pure ())
-    playRound 100 dealerState
-  where
-    playRound bank dealerState = do
+    -- The only randomness taken from 'IO': one 'Int' to seed the dealer with.
+    seed <- seedFrom <$> (randomIO :: IO Int)
+    ((), dealerState0) <- freshDealer seed (pure ())
+    tableRef  <- newIORef (100, dealerState0)
+    playAgain <- newIORef True
+    whileM_ (readIORef playAgain) $ do
+      (bank, dealerState) <- readIORef tableRef
       (actions, dealerState', table) <- playBlackjack consolePlayer bank dealerState playerTurn
       putStrLn $ "You played: " <> unwords (actionName <$> actions)
       -- Nothing is scored yet, so every round is a push: the wagers come back.
       let bank' = playerBank table + sum (snd <$> playerHand table)
-      again <- playAnotherGame consolePlayer table
-      when again $ playRound bank' dealerState'
+      writeIORef tableRef (bank', dealerState')
+      writeIORef playAgain =<< playAnotherGame consolePlayer table
 
 
 {- --- --- --- A Player at the Terminal --- --- --- -}
@@ -144,12 +154,6 @@ promptLine str = do
   -- in the output buffer and only appear after the player hits enter.
   hFlush stdout
   getLine
-
-{- |
-Ask the player a question, asking again until the answer can be read as an @a@.
--}
-prompt :: Read a => String -> IO a
-prompt = promptWith readMaybe
 
 {- |
 Ask the player a question, asking again until the given parser accepts the answer.
